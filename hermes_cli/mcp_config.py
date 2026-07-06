@@ -1054,6 +1054,7 @@ def mcp_command(args):
         "config": cmd_mcp_configure,
         "login": cmd_mcp_login,
         "reauth": cmd_mcp_reauth,
+        "reload": cmd_mcp_reload,
     }
 
     handler = handlers.get(action)
@@ -1075,7 +1076,57 @@ def mcp_command(args):
         _info("hermes mcp remove <name>                      Remove a server")
         _info("hermes mcp list                               List configured servers")
         _info("hermes mcp test <name>                        Test connection")
+        _info("hermes mcp reload                              Reload MCP servers from config")
         _info("hermes mcp configure <name>                   Toggle tools")
         _info("hermes mcp login <name>                       Re-authenticate OAuth")
         _info("hermes mcp reauth <name> | --all              Re-auth one or all OAuth servers")
         print()
+
+
+def cmd_mcp_reload(args=None):
+    """``hermes mcp reload`` — disconnect all MCP servers and reconnect.
+
+    Reads config.yaml fresh, shuts down existing connections, reconnects
+    to all enabled servers, and prints a summary of what changed.
+    """
+    from tools.mcp_tool import (
+        shutdown_mcp_servers,
+        discover_mcp_tools,
+        _servers,
+        _lock,
+    )
+
+    # Capture old server names
+    with _lock:
+        old_servers = set(_servers.keys())
+
+    print("🔄 Reloading MCP servers...")
+
+    # Shutdown existing connections
+    shutdown_mcp_servers()
+
+    # Reconnect (reads config.yaml fresh)
+    new_tools = discover_mcp_tools()
+
+    # Compute what changed
+    with _lock:
+        connected_servers = set(_servers.keys())
+
+    added = connected_servers - old_servers
+    removed = old_servers - connected_servers
+    reconnected = connected_servers & old_servers
+
+    if reconnected:
+        print(f"  ♻️  Reconnected: {', '.join(sorted(reconnected))}")
+    if added:
+        print(f"  ➕ Added: {', '.join(sorted(added))}")
+    if removed:
+        print(f"  ➖ Removed: {', '.join(sorted(removed))}")
+    if not connected_servers:
+        print("  ⚠️  No MCP servers connected.")
+        print("     Check config.yaml mcp_servers and server availability.")
+        return 1
+    else:
+        print(f"  ✅ {len(new_tools)} tool(s) from {len(connected_servers)} server(s)")
+
+    return 0
